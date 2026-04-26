@@ -9,6 +9,10 @@ import {
   Subject,
   bufferCount,
   distinctUntilChanged,
+  retry,
+  timer,
+  catchError,
+  EMPTY,
 } from 'rxjs';
 import { RawData, WebSocket } from 'ws';
 import { BinanceResponseDto } from './dtos/binance.response.dto';
@@ -78,8 +82,15 @@ export class CryptoService {
       socket.close();
     };
   }).pipe(
+    retry({
+      delay: (error) => {
+        this.logger.error(error);
+        this.logger.warn('🔄 Conexión perdida. Reintentando en 5 segundos...');
+        return timer(5000);
+      },
+    }),
     distinctUntilChanged(
-      (prev, current) => prev.price.toFixed(2) === current.price.toFixed(2),
+      (prev, current) => prev.price.toFixed(5) !== current.price.toFixed(5),
     ),
     filter((priceDto) => priceDto.price > 100),
     throttleTime(1000), // Throtling one price per second
@@ -104,6 +115,12 @@ export class CryptoService {
     tap((priceDto) => this.dbQueue$.next(priceDto)), // Enviar precio al subject para persistencia en bd
     map((dto) => dto.toJsonString()),
     share(),
+    catchError((err) => {
+      this.logger.error('💥 Error crítico en el pipeline:', err);
+      // Retornamos EMPTY para que el flujo se complete silenciosamente 
+      // en lugar de romper la aplicación.
+      return EMPTY;
+    }),
   );
 
   getBitcoinPriceStream(): Observable<string> {
