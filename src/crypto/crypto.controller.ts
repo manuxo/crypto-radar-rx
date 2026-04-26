@@ -1,4 +1,4 @@
-import { Controller, Sse, MessageEvent } from '@nestjs/common';
+import { Controller, Sse, MessageEvent, Get } from '@nestjs/common';
 import { Observable, map } from 'rxjs';
 import { CryptoService } from './crypto.service';
 
@@ -11,5 +11,10 @@ export class CryptoController {
     return this.cryptoService
       .getBitcoinPriceStream()
       .pipe(map((data) => ({ data })));
+  }
+
+  @Get('history')
+  async getHistory() {
+    return await this.cryptoService.getHistory();
   }
 }
