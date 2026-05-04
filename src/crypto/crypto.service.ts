@@ -1,5 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Observable, map, filter, throttleTime, tap, share } from 'rxjs';
+import {
+  Observable,
+  map,
+  filter,
+  throttleTime,
+  tap,
+  share,
+  Subject,
+  bufferCount,
+  distinctUntilChanged,
+  retry,
+  timer,
+  catchError,
+  EMPTY,
+} from 'rxjs';
 import { RawData, WebSocket } from 'ws';
 import { BinanceResponseDto } from './dtos/binance.response.dto';
 import { PriceDto } from './dtos/price.dto';
@@ -12,10 +26,25 @@ import { Repository } from 'typeorm';
 export class CryptoService {
   private logger = new Logger(CryptoService.name);
 
+  private readonly dbQueue$ = new Subject<PriceDto>();
+
   constructor(
     @InjectRepository(PriceEntity)
     private priceRepository: Repository<PriceEntity>,
-  ) {}
+  ) {
+    this.dbQueue$
+      .pipe(
+        bufferCount(10),
+        // eslint-disable-next-line @typescript-eslint/no-misused-promises
+        tap(async (batch) => {
+          await this.priceRepository.save(batch);
+          this.logger.debug(
+            `💾 Inserción masiva de ${batch.length} registros completada.`,
+          );
+        }),
+      )
+      .subscribe();
+  }
 
   private readonly BINANCE_WS_URL =
     'wss://stream.binance.com:9443/ws/btcusdt@trade';
@@ -53,29 +82,45 @@ export class CryptoService {
       socket.close();
     };
   }).pipe(
-    map((priceDto) => priceDto),
+    retry({
+      delay: (error) => {
+        this.logger.error(error);
+        this.logger.warn('🔄 Conexión perdida. Reintentando en 5 segundos...');
+        return timer(5000);
+      },
+    }),
+    distinctUntilChanged(
+      (prev, current) => prev.price.toFixed(5) !== current.price.toFixed(5),
+    ),
     filter((priceDto) => priceDto.price > 100),
     throttleTime(1000), // Throtling one price per second
     tap({
       // eslint-disable-next-line @typescript-eslint/no-misused-promises
-      next: async (priceDto) => {
+      next: (priceDto) => {
         this.logger.verbose(`📤 Emitiendo hacia el cliente: ${priceDto.price}`);
-        try {
-          await this.priceRepository.save({
-            description: priceDto.description,
-            price: priceDto.price,
-            createdTimestamp: priceDto.createdTimestamp,
-          });
-          this.logger.debug(`💾 Guardado en MySQL: ${priceDto.price}`);
-        } catch (err) {
-          this.logger.error('❌ Error al persistir en MySQL', err);
-        }
+        // try {
+        //   await this.priceRepository.save({
+        //     description: priceDto.description,
+        //     price: priceDto.price,
+        //     createdTimestamp: priceDto.createdTimestamp,
+        //   });
+        //   this.logger.debug(`💾 Guardado en MySQL: ${priceDto.price}`);
+        // } catch (err) {
+        //   this.logger.error('❌ Error al persistir en MySQL', err);
+        // }
       },
       error: (err) => this.logger.error(`🔥 Fallo en el pipeline: ${err}`),
       complete: () => this.logger.log('🏁 Flujo completado'),
     }),
+    tap((priceDto) => this.dbQueue$.next(priceDto)), // Enviar precio al subject para persistencia en bd
     map((dto) => dto.toJsonString()),
     share(),
+    catchError((err) => {
+      this.logger.error('💥 Error crítico en el pipeline:', err);
+      // Retornamos EMPTY para que el flujo se complete silenciosamente 
+      // en lugar de romper la aplicación.
+      return EMPTY;
+    }),
   );
 
   getBitcoinPriceStream(): Observable<string> {
