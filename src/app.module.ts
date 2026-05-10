@@ -4,6 +4,7 @@ import { AppService } from './app.service';
 import { CryptoModule } from './crypto/crypto.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PriceEntity } from './crypto/entities/price.entity';
+import { FraudModule } from './fraud/fraud.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { PriceEntity } from './crypto/entities/price.entity';
       synchronize: true, // ¡Solo para desarrollo! Crea las tablas automáticamente
     }),
     CryptoModule,
+    FraudModule,
   ],
   controllers: [AppController],
   providers: [AppService],
