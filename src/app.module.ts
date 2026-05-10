@@ -5,6 +5,8 @@ import { CryptoModule } from './crypto/crypto.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PriceEntity } from './crypto/entities/price.entity';
 import { FraudModule } from './fraud/fraud.module';
+import { PaymentModule } from './payment/payment.module';
+import { WalletModule } from './wallet/wallet.module';
 
 @Module({
   imports: [
@@ -20,6 +22,8 @@ import { FraudModule } from './fraud/fraud.module';
     }),
     CryptoModule,
     FraudModule,
+    PaymentModule,
+    WalletModule,
   ],
   controllers: [AppController],
   providers: [AppService],
